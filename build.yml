@@ -1,0 +1,60 @@
+name: Build PortBridge
+
+on:
+  push:
+    branches: [main]
+    paths: [PortBridge.swift, .github/workflows/build.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile for Intel and Apple Silicon
+        run: |
+          swiftc -O -parse-as-library -target arm64-apple-macos13.0 PortBridge.swift -o pb-arm64
+          swiftc -O -parse-as-library -target x86_64-apple-macos13.0 PortBridge.swift -o pb-x86_64
+
+      - name: Download ADB from Google
+        run: |
+          curl -fsSL https://dl.google.com/android/repository/platform-tools-latest-darwin.zip -o tools.zip
+          unzip -q tools.zip
+
+      - name: Assemble the app
+        run: |
+          APP=PortBridge.app/Contents
+          mkdir -p "$APP/MacOS" "$APP/Resources"
+          lipo -create pb-arm64 pb-x86_64 -output "$APP/MacOS/PortBridge"
+          cp platform-tools/adb "$APP/Resources/adb"
+          cp platform-tools/NOTICE.txt "$APP/Resources/ADB-NOTICE.txt"
+          cat > "$APP/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>PortBridge</string>
+            <key>CFBundleExecutable</key><string>PortBridge</string>
+            <key>CFBundleIdentifier</key><string>io.github.trustmm5.portbridge</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0.${GITHUB_RUN_NUMBER}</string>
+            <key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER}</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          codesign --force -s - "$APP/Resources/adb"
+          codesign --force -s - PortBridge.app
+          ditto -c -k --keepParent PortBridge.app PortBridge.zip
+
+      - name: Save as a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${GITHUB_RUN_NUMBER}" PortBridge.zip --draft \
+            --target "$GITHUB_SHA" \
+            --title "PortBridge 1.0.${GITHUB_RUN_NUMBER}" \
+            --notes "Unzip, move PortBridge to Applications, then see the README for first launch."
