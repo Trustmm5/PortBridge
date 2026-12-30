@@ -48,13 +48,16 @@ jobs:
           EOF
           codesign --force -s - "$APP/Resources/adb"
           codesign --force -s - PortBridge.app
-          ditto -c -k --keepParent PortBridge.app PortBridge.zip
+          mkdir dmg
+          ditto PortBridge.app dmg/PortBridge.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname PortBridge -srcfolder dmg -ov -format UDZO PortBridge.dmg
 
       - name: Save as a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${GITHUB_RUN_NUMBER}" PortBridge.zip --draft \
+          gh release create "v1.0.${GITHUB_RUN_NUMBER}" PortBridge.dmg --draft \
             --target "$GITHUB_SHA" \
             --title "PortBridge 1.0.${GITHUB_RUN_NUMBER}" \
-            --notes "Unzip, move PortBridge to Applications, then see the README for first launch."
+            --notes "Open the DMG, drag PortBridge to Applications, then see the README for first launch."
